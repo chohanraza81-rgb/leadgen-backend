@@ -52,4 +52,72 @@ router.get("/", async (req, res, next) => {
     ]);
 
     res.json({ items, total, page: pageNum, limit: limitNum });
+  } catch (e) {
+    next(e);
   }
+});
+
+const patchSchema = z.object({
+  status: z
+    .enum([
+      "New",
+      "Messaged",
+      "Replied",
+      "Interested",
+      "Client",
+      "Not Interested",
+    ])
+    .optional(),
+  note: z.string().nullable().optional(),
+  followUpDate: z.string().nullable().optional(),
+});
+
+router.patch("/:id", validateBody(patchSchema), async (req, res, next) => {
+  try {
+    const lead = await Lead.findById(req.params.id);
+    if (!lead) return res.status(404).json({ error: "Lead not found" });
+
+    if (req.body.status) {
+      lead.status = req.body.status;
+      if (req.body.status === "Messaged" && !lead.contactedAt) {
+        lead.contactedAt = new Date();
+      }
+    }
+    if (req.body.note !== undefined) lead.note = req.body.note;
+    if (req.body.followUpDate !== undefined) {
+      lead.followUpDate = req.body.followUpDate
+        ? new Date(req.body.followUpDate)
+        : null;
+    }
+    await lead.save();
+    res.json(lead);
+  } catch (e) {
+    next(e);
+  }
+});
+
+const followUpSchema = z.object({
+  note: z.string().default(""),
+  followUpDate: z.string(),
+});
+
+router.post("/:id/followups", validateBody(followUpSchema), async (req, res, next) => {
+  try {
+    const lead = await Lead.findById(req.params.id);
+    if (!lead) return res.status(404).json({ error: "Lead not found" });
+
+    const fu = await FollowUp.create({
+      leadId: lead._id,
+      note: req.body.note,
+      followUpDate: new Date(req.body.followUpDate),
+    });
+    lead.followUpDate = new Date(req.body.followUpDate);
+    await lead.save();
+
+    res.json(fu);
+  } catch (e) {
+    next(e);
+  }
+});
+
+export default router;
