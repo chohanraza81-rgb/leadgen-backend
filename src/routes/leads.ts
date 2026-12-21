@@ -34,6 +34,7 @@ router.get("/", async (req, res, next) => {
             { name: { $regex: q, $options: "i" } },
             { category: { $regex: q, $options: "i" } },
             { phone: { $regex: q, $options: "i" } },
+            { email: { $regex: q, $options: "i" } },
           ],
         },
       ];
@@ -56,6 +57,53 @@ router.get("/", async (req, res, next) => {
     next(e);
   }
 });
+
+// ----- BULK ROUTES (must be before /:id) -----
+
+router.post("/bulk-delete", async (req, res, next) => {
+  try {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: "ids array required" });
+    }
+    const result = await Lead.deleteMany({ _id: { $in: ids } });
+    await FollowUp.deleteMany({ leadId: { $in: ids } });
+    res.json({ ok: true, deleted: result.deletedCount });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post("/bulk-status", async (req, res, next) => {
+  try {
+    const { ids, status } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0 || !status) {
+      return res.status(400).json({ error: "ids and status required" });
+    }
+    const allowed = [
+      "New",
+      "Messaged",
+      "Replied",
+      "Interested",
+      "Client",
+      "Not Interested",
+    ];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ error: "Invalid status" });
+    }
+    const update: any = { status };
+    if (status === "Messaged") update.contactedAt = new Date();
+    const result = await Lead.updateMany(
+      { _id: { $in: ids } },
+      { $set: update }
+    );
+    res.json({ ok: true, modified: result.modifiedCount });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ----- SINGLE LEAD ROUTES -----
 
 const patchSchema = z.object({
   status: z
@@ -96,28 +144,43 @@ router.patch("/:id", validateBody(patchSchema), async (req, res, next) => {
   }
 });
 
+router.delete("/:id", async (req, res, next) => {
+  try {
+    const lead = await Lead.findByIdAndDelete(req.params.id);
+    if (!lead) return res.status(404).json({ error: "Lead not found" });
+    await FollowUp.deleteMany({ leadId: lead._id });
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
 const followUpSchema = z.object({
   note: z.string().default(""),
   followUpDate: z.string(),
 });
 
-router.post("/:id/followups", validateBody(followUpSchema), async (req, res, next) => {
-  try {
-    const lead = await Lead.findById(req.params.id);
-    if (!lead) return res.status(404).json({ error: "Lead not found" });
+router.post(
+  "/:id/followups",
+  validateBody(followUpSchema),
+  async (req, res, next) => {
+    try {
+      const lead = await Lead.findById(req.params.id);
+      if (!lead) return res.status(404).json({ error: "Lead not found" });
 
-    const fu = await FollowUp.create({
-      leadId: lead._id,
-      note: req.body.note,
-      followUpDate: new Date(req.body.followUpDate),
-    });
-    lead.followUpDate = new Date(req.body.followUpDate);
-    await lead.save();
+      const fu = await FollowUp.create({
+        leadId: lead._id,
+        note: req.body.note,
+        followUpDate: new Date(req.body.followUpDate),
+      });
+      lead.followUpDate = new Date(req.body.followUpDate);
+      await lead.save();
 
-    res.json(fu);
-  } catch (e) {
-    next(e);
+      res.json(fu);
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 export default router;
