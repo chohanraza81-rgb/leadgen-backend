@@ -15,6 +15,7 @@ export interface ILead extends Document {
   rating: number | null;
   reviews: number | null;
   phone: string | null;
+  email: string | null;
   website: string | null;
   social: string[];
   address: string | null;
@@ -40,6 +41,7 @@ const LeadSchema = new Schema<ILead>(
     rating: { type: Number, default: null },
     reviews: { type: Number, default: null },
     phone: { type: String, default: null },
+    email: { type: String, default: null },
     website: { type: String, default: null },
     social: { type: [String], default: [] },
     address: { type: String, default: null },
@@ -50,7 +52,14 @@ const LeadSchema = new Schema<ILead>(
     scoreReasons: { type: [String], default: [] },
     status: {
       type: String,
-      enum: ["New", "Messaged", "Replied", "Interested", "Client", "Not Interested"],
+      enum: [
+        "New",
+        "Messaged",
+        "Replied",
+        "Interested",
+        "Client",
+        "Not Interested",
+      ],
       default: "New",
     },
     note: { type: String, default: null },
@@ -76,6 +85,7 @@ LeadSchema.index(
   }
 );
 
+LeadSchema.index({ email: 1 }, { sparse: true });
 LeadSchema.index({ city: 1, country: 1, niche: 1 });
 LeadSchema.index({ leadScore: -1 });
 LeadSchema.index({ status: 1 });
