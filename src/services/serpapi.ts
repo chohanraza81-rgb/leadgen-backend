@@ -21,7 +21,24 @@ export interface IntentResult {
   platform: string | null;
   date: string | null;
   snippet: string;
+  company: string | null;
+  location: string | null;
+  isDirectEmployer: boolean;
+  source: "google" | "google_jobs";
 }
+
+const STAFFING_KEYWORDS = [
+  "staffing",
+  "recruit",
+  "recruitment",
+  "consultancy",
+  "consulting",
+  "agency",
+  "outsourcing",
+  "talent",
+  "hr solutions",
+  "manpower",
+];
 
 function toNumberOrNull(v: any): number | null {
   if (typeof v === "number" && !Number.isNaN(v)) return v;
@@ -30,6 +47,11 @@ function toNumberOrNull(v: any): number | null {
     if (!Number.isNaN(n)) return n;
   }
   return null;
+}
+
+function isStaffingAgency(company: string | null, title: string): boolean {
+  const text = `${company || ""} ${title || ""}`.toLowerCase();
+  return STAFFING_KEYWORDS.some((k) => text.includes(k));
 }
 
 export async function searchGoogleMaps(
@@ -85,6 +107,48 @@ export async function searchCustomerIntent(
   const results: IntentResult[] = [];
   let creditsUsed = 0;
 
+  // 1) Google Jobs — PRIORITY (hiring = buyer signal)
+  try {
+    const { data } = await axios.get(SERPAPI_BASE, {
+      params: {
+        engine: "google_jobs",
+        q: `${service} hiring in ${city}`,
+        hl: "en",
+        api_key: env.SERPAPI_KEY,
+      },
+      timeout: 30000,
+    });
+    creditsUsed += 1;
+    for (const r of (data.jobs_results || []) as any[]) {
+      if (!r.title) continue;
+      const link =
+        r.share_link ||
+        r.apply_options?.[0]?.link ||
+        r.related_links?.[0]?.link ||
+        "";
+      if (!link) continue;
+
+      const company = r.company_name || null;
+      const location = r.location || null;
+      const direct = !isStaffingAgency(company, r.title);
+
+      results.push({
+        link,
+        title: r.title,
+        platform: "Google Jobs",
+        date: r.posted_at || null,
+        snippet: r.description || "",
+        company,
+        location,
+        isDirectEmployer: direct,
+        source: "google_jobs",
+      });
+    }
+  } catch {
+    // continue
+  }
+
+  // 2) Google organic — secondary
   try {
     const { data } = await axios.get(SERPAPI_BASE, {
       params: {
@@ -104,42 +168,24 @@ export async function searchCustomerIntent(
         platform: derivePlatform(r.link),
         date: r.date || null,
         snippet: r.snippet || "",
-      });
-    }
-  } catch {
-    // continue to jobs engine
-  }
-
-  try {
-    const { data } = await axios.get(SERPAPI_BASE, {
-      params: {
-        engine: "google_jobs",
-        q: query,
-        hl: "en",
-        api_key: env.SERPAPI_KEY,
-      },
-      timeout: 30000,
-    });
-    creditsUsed += 1;
-    for (const r of (data.jobs_results || []) as any[]) {
-      if (!r.title) continue;
-      const link =
-        r.share_link ||
-        r.apply_options?.[0]?.link ||
-        r.related_links?.[0]?.link ||
-        "";
-      if (!link) continue;
-      results.push({
-        link,
-        title: r.title,
-        platform: derivePlatform(link),
-        date: r.posted_at || null,
-        snippet: r.description || "",
+        company: null,
+        location: null,
+        isDirectEmployer: false,
+        source: "google",
       });
     }
   } catch {
     // ignore
   }
+
+  // Sort: direct employers first, then google_jobs, then google
+  results.sort((a, b) => {
+    if (a.isDirectEmployer !== b.isDirectEmployer)
+      return a.isDirectEmployer ? -1 : 1;
+    if (a.source !== b.source)
+      return a.source === "google_jobs" ? -1 : 1;
+    return 0;
+  });
 
   return { results, creditsUsed };
 }
