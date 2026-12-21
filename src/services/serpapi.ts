@@ -21,6 +21,7 @@ export interface IntentResult {
   platform: string | null;
   date: string | null;
   snippet: string;
+  whatTheyNeed: string;
   company: string | null;
   location: string | null;
   isDirectEmployer: boolean;
@@ -52,6 +53,16 @@ function toNumberOrNull(v: any): number | null {
 function isStaffingAgency(company: string | null, title: string): boolean {
   const text = `${company || ""} ${title || ""}`.toLowerCase();
   return STAFFING_KEYWORDS.some((k) => text.includes(k));
+}
+
+function summarize(text: string, maxLen = 160): string {
+  if (!text) return "";
+  const clean = text
+    .replace(/\s+/g, " ")
+    .replace(/[•·]/g, " ")
+    .trim();
+  if (clean.length <= maxLen) return clean;
+  return clean.slice(0, maxLen).replace(/\s+\S*$/, "") + "…";
 }
 
 export async function searchGoogleMaps(
@@ -131,13 +142,15 @@ export async function searchCustomerIntent(
       const company = r.company_name || null;
       const location = r.location || null;
       const direct = !isStaffingAgency(company, r.title);
+      const desc = r.description || "";
 
       results.push({
         link,
         title: r.title,
         platform: "Google Jobs",
         date: r.posted_at || null,
-        snippet: r.description || "",
+        snippet: summarize(desc, 200),
+        whatTheyNeed: summarize(desc, 160),
         company,
         location,
         isDirectEmployer: direct,
@@ -162,12 +175,14 @@ export async function searchCustomerIntent(
     creditsUsed += 1;
     for (const r of (data.organic_results || []) as any[]) {
       if (!r.link || !r.title) continue;
+      const snip = r.snippet || "";
       results.push({
         link: r.link,
         title: r.title,
         platform: derivePlatform(r.link),
         date: r.date || null,
-        snippet: r.snippet || "",
+        snippet: summarize(snip, 200),
+        whatTheyNeed: summarize(snip, 160),
         company: null,
         location: null,
         isDirectEmployer: false,
