@@ -7,6 +7,10 @@ export interface ICustomerLead extends Document {
   date: string | null;
   snippet: string;
   whatTheyNeed: string;
+  company: string | null;
+  location: string | null;
+  isDirectEmployer: boolean;
+  source: "google" | "google_jobs";
   query: string;
   city: string;
   service: string;
@@ -21,6 +25,14 @@ const CustomerLeadSchema = new Schema<ICustomerLead>(
     date: { type: String, default: null },
     snippet: { type: String, default: "" },
     whatTheyNeed: { type: String, default: "" },
+    company: { type: String, default: null },
+    location: { type: String, default: null },
+    isDirectEmployer: { type: Boolean, default: false },
+    source: {
+      type: String,
+      enum: ["google", "google_jobs"],
+      default: "google",
+    },
     query: { type: String, required: true },
     city: { type: String, required: true },
     service: { type: String, required: true },
@@ -30,6 +42,7 @@ const CustomerLeadSchema = new Schema<ICustomerLead>(
 
 CustomerLeadSchema.index({ link: 1 }, { unique: true });
 CustomerLeadSchema.index({ city: 1, service: 1 });
+CustomerLeadSchema.index({ isDirectEmployer: 1 });
 
 export const CustomerLead: Model<ICustomerLead> =
   mongoose.models.CustomerLead ||
