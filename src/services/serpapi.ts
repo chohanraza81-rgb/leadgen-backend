@@ -23,6 +23,15 @@ export interface IntentResult {
   snippet: string;
 }
 
+function toNumberOrNull(v: any): number | null {
+  if (typeof v === "number" && !Number.isNaN(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (!Number.isNaN(n)) return n;
+  }
+  return null;
+}
+
 export async function searchGoogleMaps(
   niche: string,
   city: string,
@@ -54,8 +63,8 @@ export async function searchGoogleMaps(
       placeId: r.place_id,
       name: r.title,
       category: r.type || null,
-      rating: typeof r.rating === "number" ? r.rating : null,
-      reviews: typeof r.reviews === "number" ? r.reviews : null,
+      rating: toNumberOrNull(r.rating),
+      reviews: toNumberOrNull(r.reviews),
       phone: r.phone || null,
       website: r.website || null,
       social,
@@ -76,7 +85,6 @@ export async function searchCustomerIntent(
   const results: IntentResult[] = [];
   let creditsUsed = 0;
 
-  // google engine
   try {
     const { data } = await axios.get(SERPAPI_BASE, {
       params: {
@@ -98,11 +106,10 @@ export async function searchCustomerIntent(
         snippet: r.snippet || "",
       });
     }
-  } catch (e) {
+  } catch {
     // continue to jobs engine
   }
 
-  // google_jobs engine
   try {
     const { data } = await axios.get(SERPAPI_BASE, {
       params: {
@@ -130,7 +137,7 @@ export async function searchCustomerIntent(
         snippet: r.description || "",
       });
     }
-  } catch (e) {
+  } catch {
     // ignore
   }
 
