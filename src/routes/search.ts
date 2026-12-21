@@ -58,8 +58,6 @@ router.post(
       );
 
       let inserted = 0;
-      const newLeadIds: string[] = [];
-
       for (const r of results) {
         if (!r.placeId || !r.name) continue;
         const { score, reasons } = computeLeadScore({
@@ -74,7 +72,6 @@ router.post(
           if (existing) {
             existing.leadScore = score;
             existing.scoreReasons = reasons;
-            // website update ho to email bhi try karo (agar pehle nahi tha)
             if (!existing.email && r.website) {
               const email = await extractEmailFromWebsite(r.website);
               if (email) existing.email = email;
@@ -84,7 +81,7 @@ router.post(
             const email = r.website
               ? await extractEmailFromWebsite(r.website)
               : null;
-            const created = await Lead.create({
+            await Lead.create({
               placeId: r.placeId,
               name: r.name,
               category: r.category,
@@ -104,7 +101,6 @@ router.post(
               source: "google_maps",
             });
             inserted += 1;
-            newLeadIds.push(String(created._id));
           }
         } catch (e: any) {
           if (e?.code !== 11000) throw e;
@@ -154,7 +150,9 @@ router.post("/intent", validateBody(intentSchema), async (req, res, next) => {
       const items = await CustomerLead.find({
         service: { $regex: new RegExp(`^${escapeRegex(service)}$`, "i") },
         city: { $regex: new RegExp(`^${escapeRegex(city)}$`, "i") },
-      }).lean();
+      })
+        .sort({ isDirectEmployer: -1, createdAt: -1 })
+        .lean();
       return res.json({ cached: true, creditsUsed: 0, items });
     }
 
@@ -174,6 +172,10 @@ router.post("/intent", validateBody(intentSchema), async (req, res, next) => {
               date: r.date,
               snippet: r.snippet,
               whatTheyNeed: r.snippet,
+              company: r.company,
+              location: r.location,
+              isDirectEmployer: r.isDirectEmployer,
+              source: r.source,
               query,
               city,
               service,
@@ -201,7 +203,9 @@ router.post("/intent", validateBody(intentSchema), async (req, res, next) => {
     const items = await CustomerLead.find({
       service: { $regex: new RegExp(`^${escapeRegex(service)}$`, "i") },
       city: { $regex: new RegExp(`^${escapeRegex(city)}$`, "i") },
-    }).lean();
+    })
+      .sort({ isDirectEmployer: -1, createdAt: -1 })
+      .lean();
 
     res.json({ cached: false, creditsUsed, inserted, items });
   } catch (e) {
