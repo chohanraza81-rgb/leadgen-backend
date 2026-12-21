@@ -171,7 +171,7 @@ router.post("/intent", validateBody(intentSchema), async (req, res, next) => {
               platform: r.platform,
               date: r.date,
               snippet: r.snippet,
-              whatTheyNeed: r.snippet,
+              whatTheyNeed: r.whatTheyNeed,
               company: r.company,
               location: r.location,
               isDirectEmployer: r.isDirectEmployer,
