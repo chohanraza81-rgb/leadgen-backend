@@ -2,12 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { validateBody } from "../middleware/validate";
 import { Lead } from "../models/Lead";
-import { CustomerLead } from "../models/CustomerLead";
-import {
-  searchGoogleMaps,
-  searchCustomerIntent,
-  buildIntentQuery,
-} from "../services/serpapi";
+import { searchGoogleMaps } from "../services/serpapi";
 import { computeLeadScore } from "../services/score";
 import { getCachedSearch, saveSearch, normalizeKey } from "../services/cache";
 import { extractEmailFromWebsite } from "../services/emailExtractor";
@@ -17,12 +12,6 @@ const router = Router();
 
 const businessSchema = z.object({
   niche: z.string().min(1),
-  city: z.string().min(1),
-  country: z.string().min(1),
-});
-
-const intentSchema = z.object({
-  service: z.string().min(1),
   city: z.string().min(1),
   country: z.string().min(1),
 });
@@ -133,85 +122,6 @@ router.post(
     }
   }
 );
-
-router.post("/intent", validateBody(intentSchema), async (req, res, next) => {
-  try {
-    if (!isSerpApiConfigured()) {
-      return res.status(400).json({
-        error:
-          "SerpApi key is not configured. Add SERPAPI_KEY in backend .env.",
-      });
-    }
-    const { service, city, country } = req.body;
-    const cacheKey = normalizeKey(["intent", service, city, country]);
-
-    const cached = await getCachedSearch(cacheKey);
-    if (cached) {
-      const items = await CustomerLead.find({
-        service: { $regex: new RegExp(`^${escapeRegex(service)}$`, "i") },
-        city: { $regex: new RegExp(`^${escapeRegex(city)}$`, "i") },
-      })
-        .sort({ isDirectEmployer: -1, createdAt: -1 })
-        .lean();
-      return res.json({ cached: true, creditsUsed: 0, items });
-    }
-
-    const { results, creditsUsed } = await searchCustomerIntent(service, city);
-    const query = buildIntentQuery(service, city);
-
-    let inserted = 0;
-    for (const r of results) {
-      try {
-        await CustomerLead.updateOne(
-          { link: r.link },
-          {
-            $setOnInsert: {
-              link: r.link,
-              title: r.title,
-              platform: r.platform,
-              date: r.date,
-              snippet: r.snippet,
-              whatTheyNeed: r.whatTheyNeed,
-              company: r.company,
-              location: r.location,
-              isDirectEmployer: r.isDirectEmployer,
-              source: r.source,
-              query,
-              city,
-              service,
-            },
-          },
-          { upsert: true }
-        );
-        inserted += 1;
-      } catch (e: any) {
-        if (e?.code !== 11000) throw e;
-      }
-    }
-
-    await saveSearch({
-      cacheKey,
-      type: "intent",
-      niche: service,
-      city,
-      country,
-      query,
-      resultCount: results.length,
-      serpApiCreditsUsed: creditsUsed,
-    });
-
-    const items = await CustomerLead.find({
-      service: { $regex: new RegExp(`^${escapeRegex(service)}$`, "i") },
-      city: { $regex: new RegExp(`^${escapeRegex(city)}$`, "i") },
-    })
-      .sort({ isDirectEmployer: -1, createdAt: -1 })
-      .lean();
-
-    res.json({ cached: false, creditsUsed, inserted, items });
-  } catch (e) {
-    next(e);
-  }
-});
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
