@@ -1,0 +1,109 @@
+import axios from "axios";
+import { env } from "../config/env";
+import { Lead } from "../models/Lead";
+import { GbpAudit } from "../models/GbpAudit";
+
+const SERPAPI_BASE = "https://serpapi.com/search.json";
+
+export interface GbpAuditResult {
+  categories: string[];
+  services: string[];
+  photosCount: number;
+  qaCount: number;
+  reviewsCount: number;
+  rating: number | null;
+  missingItems: string[];
+  score: number;
+}
+
+export async function runGbpAudit(leadId: string): Promise<GbpAuditResult | null> {
+  if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
+
+  const lead = await Lead.findById(leadId);
+  if (!lead) throw new Error("Lead not found");
+
+  // SerpApi google_maps search for this specific business
+  const q = `${lead.name} ${lead.city}`;
+  const { data } = await axios.get(SERPAPI_BASE, {
+    params: {
+      engine: "google_maps",
+      type: "place",
+      q,
+      hl: "en",
+      api_key: env.SERPAPI_KEY,
+    },
+    timeout: 30000,
+  });
+
+  const place = data.place_results || {};
+  const categories: string[] = [];
+  if (place.type) categories.push(place.type);
+  if (Array.isArray(place.subtypes)) {
+    categories.push(...place.subtypes);
+  }
+
+  const services: string[] = Array.isArray(place.service_options)
+    ? place.service_options.map((s: any) => s.name || s)
+    : [];
+
+  const photosCount = Array.isArray(place.photos) ? place.photos.length : 0;
+  const qaCount = Array.isArray(place.questions_and_answers)
+    ? place.questions_and_answers.length
+    : 0;
+  const reviewsCount = typeof place.reviews === "number" ? place.reviews : 0;
+  const rating = typeof place.rating === "number" ? place.rating : null;
+
+  // Missing items check
+  const missingItems: string[] = [];
+  if (categories.length === 0) missingItems.push("No category set");
+  if (services.length === 0) missingItems.push("No services listed");
+  if (photosCount < 5) missingItems.push(`Only ${photosCount} photos (need 10+)`);
+  if (qaCount === 0) missingItems.push("No Q&A section");
+  if (reviewsCount < 20)
+    missingItems.push(`Only ${reviewsCount} reviews (need 20+)`);
+  if (rating !== null && rating < 4)
+    missingItems.push(`Rating ${rating} below 4`);
+
+  // Score calculation (0-100)
+  let score = 100;
+  if (categories.length === 0) score -= 20;
+  if (services.length === 0) score -= 15;
+  if (photosCount < 5) score -= 15;
+  if (qaCount === 0) score -= 10;
+  if (reviewsCount < 20) score -= 20;
+  if (rating !== null && rating < 4) score -= 20;
+  score = Math.max(0, score);
+
+  // Save audit
+  await GbpAudit.findOneAndUpdate(
+    { leadId: lead._id },
+    {
+      leadId: lead._id,
+      placeId: lead.placeId,
+      businessName: lead.name,
+      city: lead.city,
+      country: lead.country,
+      categories,
+      services,
+      photosCount,
+      qaCount,
+      reviewsCount,
+      rating,
+      missingItems,
+      score,
+      auditedAt: new Date(),
+    },
+    { upsert: true, new: true }
+  );
+
+  return {
+    categories,
+    services,
+    photosCount,
+    qaCount,
+    reviewsCount,
+    rating,
+    missingItems,
+    score,
+  };
+}
