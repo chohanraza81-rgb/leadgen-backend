@@ -28,21 +28,23 @@ function extractPlaceData(place: any) {
     ? place.service_options.map((s: any) => s.name || s).filter(Boolean)
     : [];
 
-  // SerpApi search response mein ye fields kabhi kabhi aate hain, kabhi nahi
-  // Agar field present hai to number, warna null (unknown)
-  const photosCount = Array.isArray(place.photos)
-    ? place.photos.length
-    : place.photos === undefined
-    ? null
-    : 0;
+  // null = field present nahi (unknown), 0 = field present lekin khali
+  const photosCount =
+    place.photos === undefined
+      ? null
+      : Array.isArray(place.photos)
+      ? place.photos.length
+      : 0;
 
-  const qaCount = Array.isArray(place.questions_and_answers)
-    ? place.questions_and_answers.length
-    : place.questions_and_answers === undefined
-    ? null
-    : 0;
+  const qaCount =
+    place.questions_and_answers === undefined
+      ? null
+      : Array.isArray(place.questions_and_answers)
+      ? place.questions_and_answers.length
+      : 0;
 
-  const reviewsCount = typeof place.reviews === "number" ? place.reviews : null;
+  const reviewsCount =
+    typeof place.reviews === "number" ? place.reviews : null;
   const rating = typeof place.rating === "number" ? place.rating : null;
 
   return { categories, services, photosCount, qaCount, reviewsCount, rating };
@@ -122,7 +124,7 @@ export async function runGbpAudit(
     rating,
   } = extractPlaceData(place);
 
-  // Missing items — sirf un fields ke liye jo available hain
+  // Missing items — sirf available fields ke liye
   const missingItems: string[] = [];
   if (categories.length === 0) missingItems.push("No category set");
   if (services.length === 0) missingItems.push("No services listed");
@@ -154,9 +156,9 @@ export async function runGbpAudit(
       country: lead.country,
       categories,
       services,
-      photosCount: photosCount ?? 0,
-      qaCount: qaCount ?? 0,
-      reviewsCount: reviewsCount ?? 0,
+      photosCount,
+      qaCount,
+      reviewsCount,
       rating,
       missingItems,
       score,
@@ -166,15 +168,15 @@ export async function runGbpAudit(
   );
 
   console.log(
-    `[gbpAudit] Audit saved. Score: ${score}, Missing: ${missingItems.length}`
+    `[gbpAudit] Audit saved. Score: ${score}, Missing: ${missingItems.length}, photos: ${photosCount}, qa: ${qaCount}, reviews: ${reviewsCount}`
   );
 
   return {
     categories,
     services,
-    photosCount: photosCount ?? 0,
-    qaCount: qaCount ?? 0,
-    reviewsCount: reviewsCount ?? 0,
+    photosCount,
+    qaCount,
+    reviewsCount,
     rating,
     missingItems,
     score,
