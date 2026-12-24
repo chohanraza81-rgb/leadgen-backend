@@ -8,9 +8,9 @@ const SERPAPI_BASE = "https://serpapi.com/search.json";
 export interface GbpAuditResult {
   categories: string[];
   services: string[];
-  photosCount: number;
-  qaCount: number;
-  reviewsCount: number;
+  photosCount: number | null;
+  qaCount: number | null;
+  reviewsCount: number | null;
   rating: number | null;
   missingItems: string[];
   score: number;
@@ -28,11 +28,21 @@ function extractPlaceData(place: any) {
     ? place.service_options.map((s: any) => s.name || s).filter(Boolean)
     : [];
 
-  const photosCount = Array.isArray(place.photos) ? place.photos.length : 0;
+  // SerpApi search response mein ye fields kabhi kabhi aate hain, kabhi nahi
+  // Agar field present hai to number, warna null (unknown)
+  const photosCount = Array.isArray(place.photos)
+    ? place.photos.length
+    : place.photos === undefined
+    ? null
+    : 0;
+
   const qaCount = Array.isArray(place.questions_and_answers)
     ? place.questions_and_answers.length
+    : place.questions_and_answers === undefined
+    ? null
     : 0;
-  const reviewsCount = typeof place.reviews === "number" ? place.reviews : 0;
+
+  const reviewsCount = typeof place.reviews === "number" ? place.reviews : null;
   const rating = typeof place.rating === "number" ? place.rating : null;
 
   return { categories, services, photosCount, qaCount, reviewsCount, rating };
@@ -73,18 +83,13 @@ export async function runGbpAudit(
       `[gbpAudit] search "${q}" returned ${allResults.length} results (place_results: ${placeResults.length}, local_results: ${local.length})`
     );
 
-    // Match by place_id first
     let matched = allResults.find((r) => r.place_id === lead.placeId);
-
-    // Fallback: name match
     if (!matched) {
       const partial = lead.name.toLowerCase().slice(0, 15);
       matched = allResults.find((r) =>
         r.title?.toLowerCase().includes(partial)
       );
     }
-
-    // Fallback: first result
     if (!matched && allResults.length > 0) {
       matched = allResults[0];
     }
@@ -104,7 +109,9 @@ export async function runGbpAudit(
     return null;
   }
 
-  console.log(`[gbpAudit] Matched place: ${place.title}`);
+  console.log(
+    `[gbpAudit] Matched place: ${place.title} (keys: ${Object.keys(place).join(", ")})`
+  );
 
   const {
     categories,
@@ -115,23 +122,25 @@ export async function runGbpAudit(
     rating,
   } = extractPlaceData(place);
 
+  // Missing items — sirf un fields ke liye jo available hain
   const missingItems: string[] = [];
   if (categories.length === 0) missingItems.push("No category set");
   if (services.length === 0) missingItems.push("No services listed");
-  if (photosCount < 5)
+  if (photosCount !== null && photosCount < 5)
     missingItems.push(`Only ${photosCount} photos (need 10+)`);
   if (qaCount === 0) missingItems.push("No Q&A section");
-  if (reviewsCount < 20)
+  if (reviewsCount !== null && reviewsCount < 20)
     missingItems.push(`Only ${reviewsCount} reviews (need 20+)`);
   if (rating !== null && rating < 4)
     missingItems.push(`Rating ${rating} below 4`);
 
+  // Score — sirf available fields ke liye
   let score = 100;
   if (categories.length === 0) score -= 20;
   if (services.length === 0) score -= 15;
-  if (photosCount < 5) score -= 15;
+  if (photosCount !== null && photosCount < 5) score -= 15;
   if (qaCount === 0) score -= 10;
-  if (reviewsCount < 20) score -= 20;
+  if (reviewsCount !== null && reviewsCount < 20) score -= 20;
   if (rating !== null && rating < 4) score -= 20;
   score = Math.max(0, score);
 
@@ -145,9 +154,9 @@ export async function runGbpAudit(
       country: lead.country,
       categories,
       services,
-      photosCount,
-      qaCount,
-      reviewsCount,
+      photosCount: photosCount ?? 0,
+      qaCount: qaCount ?? 0,
+      reviewsCount: reviewsCount ?? 0,
       rating,
       missingItems,
       score,
@@ -163,9 +172,9 @@ export async function runGbpAudit(
   return {
     categories,
     services,
-    photosCount,
-    qaCount,
-    reviewsCount,
+    photosCount: photosCount ?? 0,
+    qaCount: qaCount ?? 0,
+    reviewsCount: reviewsCount ?? 0,
     rating,
     missingItems,
     score,
