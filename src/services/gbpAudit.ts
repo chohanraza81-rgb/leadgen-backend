@@ -16,83 +16,7 @@ export interface GbpAuditResult {
   score: number;
 }
 
-function isEmpty(obj: any): boolean {
-  return !obj || typeof obj !== "object" || Object.keys(obj).length === 0;
-}
-
-export async function runGbpAudit(
-  leadId: string
-): Promise<GbpAuditResult | null> {
-  if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
-
-  const lead = await Lead.findById(leadId);
-  if (!lead) throw new Error("Lead not found");
-
-  let place: any = null;
-
-  // 1) PRIMARY: place_id se place details fetch karein (reliable)
-  if (lead.placeId) {
-    try {
-      const { data } = await axios.get(SERPAPI_BASE, {
-        params: {
-          engine: "google_maps",
-          type: "place",
-          place_id: lead.placeId,
-          hl: "en",
-          api_key: env.SERPAPI_KEY,
-        },
-        timeout: 30000,
-      });
-      if (!isEmpty(data.place_results)) {
-        place = data.place_results;
-      }
-    } catch (e) {
-      // continue to fallback
-    }
-  }
-
-  // 2) FALLBACK: search se place_id match karke nikalein
-  if (!place) {
-    try {
-      const q = `${lead.name} ${lead.city}`;
-      const { data } = await axios.get(SERPAPI_BASE, {
-        params: {
-          engine: "google_maps",
-          type: "search",
-          q,
-          hl: "en",
-          api_key: env.SERPAPI_KEY,
-        },
-        timeout: 30000,
-      });
-
-      const local = (data.local_results || []) as any[];
-      // place_id se exact match dhoondhein
-      const matched = local.find((r) => r.place_id === lead.placeId);
-      if (matched) {
-        place = matched;
-      } else if (local.length > 0) {
-        // name match try karein
-        const nameMatch = local.find(
-          (r) =>
-            typeof r.title === "string" &&
-            r.title.toLowerCase().includes(lead.name.toLowerCase().slice(0, 10))
-        );
-        place = nameMatch || local[0];
-      }
-    } catch (e) {
-      // continue
-    }
-  }
-
-  if (isEmpty(place)) {
-    console.warn(
-      `[gbpAudit] No place data found for lead ${leadId} (placeId: ${lead.placeId}, name: ${lead.name})`
-    );
-    return null;
-  }
-
-  // Extract fields
+function extractPlaceData(place: any) {
   const categories: string[] = [];
   if (place.type) categories.push(place.type);
   if (Array.isArray(place.subtypes)) categories.push(...place.subtypes);
@@ -105,11 +29,119 @@ export async function runGbpAudit(
   const qaCount = Array.isArray(place.questions_and_answers)
     ? place.questions_and_answers.length
     : 0;
-  const reviewsCount =
-    typeof place.reviews === "number" ? place.reviews : 0;
+  const reviewsCount = typeof place.reviews === "number" ? place.reviews : 0;
   const rating = typeof place.rating === "number" ? place.rating : null;
 
-  // Missing items check
+  return { categories, services, photosCount, qaCount, reviewsCount, rating };
+}
+
+export async function runGbpAudit(
+  leadId: string
+): Promise<GbpAuditResult | null> {
+  if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
+
+  const lead = await Lead.findById(leadId);
+  if (!lead) throw new Error("Lead not found");
+
+  console.log(`[gbpAudit] Starting audit for lead ${leadId} — ${lead.name} (placeId: ${lead.placeId})`);
+
+  let place: any = null;
+  let source = "none";
+
+  // Try 1: Direct place_id lookup (NO type parameter)
+  if (lead.placeId) {
+    try {
+      const { data } = await axios.get(SERPAPI_BASE, {
+        params: {
+          engine: "google_maps",
+          place_id: lead.placeId,
+          hl: "en",
+          api_key: env.SERPAPI_KEY,
+        },
+        timeout: 30000,
+      });
+
+      if (data.place_results && Object.keys(data.place_results).length > 0) {
+        place = data.place_results;
+        source = "place_id direct";
+      } else {
+        console.log(
+          `[gbpAudit] place_id direct: place_results empty. Response keys:`,
+          Object.keys(data)
+        );
+      }
+    } catch (e: any) {
+      console.log(
+        `[gbpAudit] place_id direct failed: status=${e?.response?.status}, error=${
+          e?.response?.data?.error || e?.message
+        }`
+      );
+    }
+  }
+
+  // Try 2: Search by name + city, match place_id
+  if (!place) {
+    try {
+      const q = `${lead.name} ${lead.city}`;
+      const { data } = await axios.get(SERPAPI_BASE, {
+        params: {
+          engine: "google_maps",
+          q,
+          hl: "en",
+          api_key: env.SERPAPI_KEY,
+        },
+        timeout: 30000,
+      });
+      const local = (data.local_results || []) as any[];
+      console.log(
+        `[gbpAudit] search "${q}" returned ${local.length} results`
+      );
+
+      let matched = local.find((r) => r.place_id === lead.placeId);
+      if (matched) {
+        place = matched;
+        source = "search place_id match";
+      } else {
+        const partial = lead.name.toLowerCase().slice(0, 15);
+        matched = local.find((r) =>
+          r.title?.toLowerCase().includes(partial)
+        );
+        if (matched) {
+          place = matched;
+          source = "search name match";
+        } else if (local.length > 0) {
+          place = local[0];
+          source = "search first result";
+        }
+      }
+    } catch (e: any) {
+      console.log(
+        `[gbpAudit] search fallback failed: status=${e?.response?.status}, error=${
+          e?.response?.data?.error || e?.message
+        }`
+      );
+    }
+  }
+
+  if (!place) {
+    console.warn(
+      `[gbpAudit] FAILED to get place data for lead ${leadId}`,
+      { name: lead.name, city: lead.city, placeId: lead.placeId }
+    );
+    return null;
+  }
+
+  console.log(`[gbpAudit] Got place data via ${source} for ${lead.name}`);
+
+  const {
+    categories,
+    services,
+    photosCount,
+    qaCount,
+    reviewsCount,
+    rating,
+  } = extractPlaceData(place);
+
   const missingItems: string[] = [];
   if (categories.length === 0) missingItems.push("No category set");
   if (services.length === 0) missingItems.push("No services listed");
@@ -121,7 +153,6 @@ export async function runGbpAudit(
   if (rating !== null && rating < 4)
     missingItems.push(`Rating ${rating} below 4`);
 
-  // Score
   let score = 100;
   if (categories.length === 0) score -= 20;
   if (services.length === 0) score -= 15;
