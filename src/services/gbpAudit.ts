@@ -66,20 +66,27 @@ export async function runGbpAudit(
     });
 
     const local = (data.local_results || []) as any[];
-    console.log(`[gbpAudit] search "${q}" returned ${local.length} results`);
+    const placeResults = data.place_results ? [data.place_results] : [];
+    const allResults = [...placeResults, ...local];
+
+    console.log(
+      `[gbpAudit] search "${q}" returned ${allResults.length} results (place_results: ${placeResults.length}, local_results: ${local.length})`
+    );
 
     // Match by place_id first
-    let matched = local.find((r) => r.place_id === lead.placeId);
+    let matched = allResults.find((r) => r.place_id === lead.placeId);
 
     // Fallback: name match
     if (!matched) {
       const partial = lead.name.toLowerCase().slice(0, 15);
-      matched = local.find((r) => r.title?.toLowerCase().includes(partial));
+      matched = allResults.find((r) =>
+        r.title?.toLowerCase().includes(partial)
+      );
     }
 
     // Fallback: first result
-    if (!matched && local.length > 0) {
-      matched = local[0];
+    if (!matched && allResults.length > 0) {
+      matched = allResults[0];
     }
 
     place = matched || null;
