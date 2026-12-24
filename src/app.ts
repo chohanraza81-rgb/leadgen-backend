@@ -10,6 +10,7 @@ import outreachRoutes from "./routes/outreach";
 import exportRoutes from "./routes/export";
 import emailRoutes from "./routes/email";
 import uploadRoutes from "./routes/upload";
+import patientCaptureRoutes from "./routes/patientCapture";
 import { errorHandler } from "./middleware/error";
 
 export function createApp() {
@@ -33,6 +34,7 @@ export function createApp() {
   app.use("/api/export", exportRoutes);
   app.use("/api/email", emailRoutes);
   app.use("/api/upload", uploadRoutes);
+  app.use("/api/patient-capture", patientCaptureRoutes);
 
   app.use(errorHandler);
   return app;
