@@ -50,7 +50,6 @@ export async function runGbpAudit(
     `[gbpAudit] Starting audit for lead ${leadId} — ${lead.name} (placeId: ${lead.placeId})`
   );
 
-  // SEARCH ONLY — place_id lookup unreliable hai (SerpApi bug)
   const q = `${lead.name} ${lead.city}`;
   let place: any = null;
 
