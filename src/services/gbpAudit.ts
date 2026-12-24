@@ -16,6 +16,10 @@ export interface GbpAuditResult {
   score: number;
 }
 
+function isEmpty(obj: any): boolean {
+  return !obj || typeof obj !== "object" || Object.keys(obj).length === 0;
+}
+
 export async function runGbpAudit(
   leadId: string
 ): Promise<GbpAuditResult | null> {
@@ -24,30 +28,33 @@ export async function runGbpAudit(
   const lead = await Lead.findById(leadId);
   if (!lead) throw new Error("Lead not found");
 
-  // Try place_results first
-  const q = `${lead.name} ${lead.city}`;
   let place: any = null;
 
-  try {
-    const { data } = await axios.get(SERPAPI_BASE, {
-      params: {
-        engine: "google_maps",
-        type: "place",
-        q,
-        hl: "en",
-        api_key: env.SERPAPI_KEY,
-      },
-      timeout: 30000,
-    });
-    place = data.place_results || null;
-
-    // Fallback: local_results se pehla result
-    if (!place && Array.isArray(data.local_results) && data.local_results.length > 0) {
-      place = data.local_results[0];
-    }
-  } catch {
-    // Fallback: search se try karo
+  // 1) PRIMARY: place_id se place details fetch karein (reliable)
+  if (lead.placeId) {
     try {
+      const { data } = await axios.get(SERPAPI_BASE, {
+        params: {
+          engine: "google_maps",
+          type: "place",
+          place_id: lead.placeId,
+          hl: "en",
+          api_key: env.SERPAPI_KEY,
+        },
+        timeout: 30000,
+      });
+      if (!isEmpty(data.place_results)) {
+        place = data.place_results;
+      }
+    } catch (e) {
+      // continue to fallback
+    }
+  }
+
+  // 2) FALLBACK: search se place_id match karke nikalein
+  if (!place) {
+    try {
+      const q = `${lead.name} ${lead.city}`;
       const { data } = await axios.get(SERPAPI_BASE, {
         params: {
           engine: "google_maps",
@@ -58,34 +65,51 @@ export async function runGbpAudit(
         },
         timeout: 30000,
       });
-      if (Array.isArray(data.local_results) && data.local_results.length > 0) {
-        place = data.local_results[0];
+
+      const local = (data.local_results || []) as any[];
+      // place_id se exact match dhoondhein
+      const matched = local.find((r) => r.place_id === lead.placeId);
+      if (matched) {
+        place = matched;
+      } else if (local.length > 0) {
+        // name match try karein
+        const nameMatch = local.find(
+          (r) =>
+            typeof r.title === "string" &&
+            r.title.toLowerCase().includes(lead.name.toLowerCase().slice(0, 10))
+        );
+        place = nameMatch || local[0];
       }
-    } catch {
-      place = null;
+    } catch (e) {
+      // continue
     }
   }
 
-  if (!place) {
-    // No data — return null (audit fail)
+  if (isEmpty(place)) {
+    console.warn(
+      `[gbpAudit] No place data found for lead ${leadId} (placeId: ${lead.placeId}, name: ${lead.name})`
+    );
     return null;
   }
 
+  // Extract fields
   const categories: string[] = [];
   if (place.type) categories.push(place.type);
   if (Array.isArray(place.subtypes)) categories.push(...place.subtypes);
 
   const services: string[] = Array.isArray(place.service_options)
-    ? place.service_options.map((s: any) => s.name || s)
+    ? place.service_options.map((s: any) => s.name || s).filter(Boolean)
     : [];
 
   const photosCount = Array.isArray(place.photos) ? place.photos.length : 0;
   const qaCount = Array.isArray(place.questions_and_answers)
     ? place.questions_and_answers.length
     : 0;
-  const reviewsCount = typeof place.reviews === "number" ? place.reviews : 0;
+  const reviewsCount =
+    typeof place.reviews === "number" ? place.reviews : 0;
   const rating = typeof place.rating === "number" ? place.rating : null;
 
+  // Missing items check
   const missingItems: string[] = [];
   if (categories.length === 0) missingItems.push("No category set");
   if (services.length === 0) missingItems.push("No services listed");
@@ -97,6 +121,7 @@ export async function runGbpAudit(
   if (rating !== null && rating < 4)
     missingItems.push(`Rating ${rating} below 4`);
 
+  // Score
   let score = 100;
   if (categories.length === 0) score -= 20;
   if (services.length === 0) score -= 15;
