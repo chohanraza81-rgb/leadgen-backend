@@ -18,8 +18,11 @@ export interface GbpAuditResult {
 
 function extractPlaceData(place: any) {
   const categories: string[] = [];
-  if (place.type) categories.push(place.type);
-  if (Array.isArray(place.subtypes)) categories.push(...place.subtypes);
+  if (place.type) {
+    if (Array.isArray(place.type)) categories.push(...place.type);
+    else categories.push(place.type);
+  }
+  if (Array.isArray(place.types)) categories.push(...place.types);
 
   const services: string[] = Array.isArray(place.service_options)
     ? place.service_options.map((s: any) => s.name || s).filter(Boolean)
@@ -43,95 +46,59 @@ export async function runGbpAudit(
   const lead = await Lead.findById(leadId);
   if (!lead) throw new Error("Lead not found");
 
-  console.log(`[gbpAudit] Starting audit for lead ${leadId} — ${lead.name} (placeId: ${lead.placeId})`);
+  console.log(
+    `[gbpAudit] Starting audit for lead ${leadId} — ${lead.name} (placeId: ${lead.placeId})`
+  );
 
+  // SEARCH ONLY — place_id lookup unreliable hai (SerpApi bug)
+  const q = `${lead.name} ${lead.city}`;
   let place: any = null;
-  let source = "none";
 
-  // Try 1: Direct place_id lookup (NO type parameter)
-  if (lead.placeId) {
-    try {
-      const { data } = await axios.get(SERPAPI_BASE, {
-        params: {
-          engine: "google_maps",
-          place_id: lead.placeId,
-          hl: "en",
-          api_key: env.SERPAPI_KEY,
-        },
-        timeout: 30000,
-      });
+  try {
+    const { data } = await axios.get(SERPAPI_BASE, {
+      params: {
+        engine: "google_maps",
+        type: "search",
+        q,
+        hl: "en",
+        api_key: env.SERPAPI_KEY,
+      },
+      timeout: 20000,
+    });
 
-      if (data.place_results && Object.keys(data.place_results).length > 0) {
-        place = data.place_results;
-        source = "place_id direct";
-      } else {
-        console.log(
-          `[gbpAudit] place_id direct: place_results empty. Response keys:`,
-          Object.keys(data)
-        );
-      }
-    } catch (e: any) {
-      console.log(
-        `[gbpAudit] place_id direct failed: status=${e?.response?.status}, error=${
-          e?.response?.data?.error || e?.message
-        }`
-      );
+    const local = (data.local_results || []) as any[];
+    console.log(`[gbpAudit] search "${q}" returned ${local.length} results`);
+
+    // Match by place_id first
+    let matched = local.find((r) => r.place_id === lead.placeId);
+
+    // Fallback: name match
+    if (!matched) {
+      const partial = lead.name.toLowerCase().slice(0, 15);
+      matched = local.find((r) => r.title?.toLowerCase().includes(partial));
     }
-  }
 
-  // Try 2: Search by name + city, match place_id
-  if (!place) {
-    try {
-      const q = `${lead.name} ${lead.city}`;
-      const { data } = await axios.get(SERPAPI_BASE, {
-        params: {
-          engine: "google_maps",
-          q,
-          hl: "en",
-          api_key: env.SERPAPI_KEY,
-        },
-        timeout: 30000,
-      });
-      const local = (data.local_results || []) as any[];
-      console.log(
-        `[gbpAudit] search "${q}" returned ${local.length} results`
-      );
-
-      let matched = local.find((r) => r.place_id === lead.placeId);
-      if (matched) {
-        place = matched;
-        source = "search place_id match";
-      } else {
-        const partial = lead.name.toLowerCase().slice(0, 15);
-        matched = local.find((r) =>
-          r.title?.toLowerCase().includes(partial)
-        );
-        if (matched) {
-          place = matched;
-          source = "search name match";
-        } else if (local.length > 0) {
-          place = local[0];
-          source = "search first result";
-        }
-      }
-    } catch (e: any) {
-      console.log(
-        `[gbpAudit] search fallback failed: status=${e?.response?.status}, error=${
-          e?.response?.data?.error || e?.message
-        }`
-      );
+    // Fallback: first result
+    if (!matched && local.length > 0) {
+      matched = local[0];
     }
-  }
 
-  if (!place) {
-    console.warn(
-      `[gbpAudit] FAILED to get place data for lead ${leadId}`,
-      { name: lead.name, city: lead.city, placeId: lead.placeId }
+    place = matched || null;
+  } catch (e: any) {
+    console.log(
+      `[gbpAudit] search failed: status=${e?.response?.status}, error=${
+        e?.response?.data?.error || e?.message
+      }`
     );
     return null;
   }
 
-  console.log(`[gbpAudit] Got place data via ${source} for ${lead.name}`);
+  if (!place) {
+    console.warn(`[gbpAudit] No matching place found for ${lead.name}`);
+    return null;
+  }
+
+  console.log(`[gbpAudit] Matched place: ${place.title}`);
 
   const {
     categories,
@@ -181,6 +148,10 @@ export async function runGbpAudit(
       auditedAt: new Date(),
     },
     { upsert: true, new: true }
+  );
+
+  console.log(
+    `[gbpAudit] Audit saved. Score: ${score}, Missing: ${missingItems.length}`
   );
 
   return {
