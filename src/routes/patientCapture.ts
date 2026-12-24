@@ -116,7 +116,7 @@ router.post(
   async (req, res, next) => {
     try {
       const reqObj = await addReviewRequest(
-        req.params.leadId,
+        String(req.params.leadId),
         req.body.patientName,
         req.body.patientPhone
       );
