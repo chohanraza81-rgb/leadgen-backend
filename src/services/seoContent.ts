@@ -5,7 +5,6 @@ import { SeoContent } from "../models/SeoContent";
 
 const SERPAPI_BASE = "https://serpapi.com/search.json";
 
-// Generic templates (sab niches ke liye)
 const GENERIC_TEMPLATES = [
   "best {niche} in {city}",
   "{niche} near me",
@@ -15,7 +14,6 @@ const GENERIC_TEMPLATES = [
   "top {niche} in {city}",
 ];
 
-// Niche-specific templates
 const NICHE_TEMPLATES: Record<string, string[]> = {
   dental: [
     "dentist near me",
@@ -35,7 +33,6 @@ const NICHE_TEMPLATES: Record<string, string[]> = {
     "restaurant near me",
     "family restaurant {city}",
   ],
-  // marketing agency / digital marketing
   marketing: [
     "best digital marketing agency {city}",
     "digital marketing services {city}",
@@ -63,6 +60,9 @@ export async function generateSeoContent(leadId: string) {
 
   const lead = await Lead.findById(leadId);
   if (!lead) throw new Error("Lead not found");
+
+  // Purane content delete karein — duplicate se bachne ke liye
+  await SeoContent.deleteMany({ leadId: lead._id });
 
   const templates = getTemplatesForLead(lead.niche);
   const results: { query: string; intent: string; suggestedContent: string }[] =
