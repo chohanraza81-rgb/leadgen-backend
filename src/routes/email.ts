@@ -7,18 +7,16 @@ import { Lead } from "../models/Lead";
 
 const router = Router();
 
+const attachmentSchema = z.object({
+  name: z.string(),
+  content: z.string(), // base64
+});
+
 const sendSchema = z.object({
   to: z.string().email(),
   subject: z.string().min(1),
   htmlContent: z.string().min(1),
-  attachments: z
-    .array(
-      z.object({
-        name: z.string(),
-        content: z.string(),
-      })
-    )
-    .optional(),
+  attachments: z.array(attachmentSchema).optional(),
 });
 
 const bulkSchema = z.object({
@@ -107,7 +105,6 @@ router.post("/send-bulk", validateBody(bulkSchema), async (req, res, next) => {
         .json({ error: "No selected leads have an email address" });
     }
 
-    // Chunk into batches of 200 (safe under Brevo 2000 limit)
     const BATCH_SIZE = 200;
     let sent = 0;
     const messageIds: string[] = [];
@@ -154,7 +151,6 @@ router.post("/send-bulk", validateBody(bulkSchema), async (req, res, next) => {
       }
     }
 
-    // Mark sent leads as Messaged
     if (sent > 0) {
       await Lead.updateMany(
         { _id: { $in: leads.map((l) => l._id) } },
