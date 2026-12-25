@@ -17,6 +17,8 @@ router.get("/", async (req, res, next) => {
       q,
       page = "1",
       limit = "50",
+      sort = "leadScore",
+      order = "desc",
     } = req.query as Record<string, string>;
 
     const filter: any = {};
@@ -35,6 +37,7 @@ router.get("/", async (req, res, next) => {
             { category: { $regex: q, $options: "i" } },
             { phone: { $regex: q, $options: "i" } },
             { email: { $regex: q, $options: "i" } },
+            { website: { $regex: q, $options: "i" } },
           ],
         },
       ];
@@ -43,9 +46,19 @@ router.get("/", async (req, res, next) => {
     const pageNum = Math.max(1, parseInt(page));
     const limitNum = Math.min(200, Math.max(1, parseInt(limit)));
 
+    const allowedSort = [
+      "leadScore",
+      "rating",
+      "reviews",
+      "name",
+      "createdAt",
+    ];
+    const sortField = allowedSort.includes(sort) ? sort : "leadScore";
+    const sortOrder = order === "asc" ? 1 : -1;
+
     const [items, total] = await Promise.all([
       Lead.find(filter)
-        .sort({ leadScore: -1, createdAt: -1 })
+        .sort({ [sortField]: sortOrder, createdAt: -1 })
         .skip((pageNum - 1) * limitNum)
         .limit(limitNum)
         .lean(),
