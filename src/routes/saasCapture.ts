@@ -7,6 +7,7 @@ import {
   getSaasHistory,
 } from "../services/saasCapture";
 import { analyzeCompetitors } from "../services/competitorAnalyzer";
+import { ContentAnalysis } from "../models/ContentAnalysis";
 import { isSerpApiConfigured } from "../config/env";
 
 const router = Router();
@@ -21,6 +22,7 @@ const contentSchema = z.object({
 
 const analyzeSchema = z.object({
   urls: z.array(z.string().url()).min(1).max(10),
+  query: z.string().optional(),
 });
 
 router.post(
@@ -66,7 +68,10 @@ router.post(
   validateBody(analyzeSchema),
   async (req, res, next) => {
     try {
-      const result = await analyzeCompetitors(req.body.urls);
+      const result = await analyzeCompetitors(
+        req.body.urls,
+        req.body.query
+      );
       res.json(result);
     } catch (e) {
       next(e);
@@ -79,6 +84,19 @@ router.get("/history", async (req, res, next) => {
     const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "20"))));
     const result = await getSaasHistory(limit);
     res.json(result);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.get("/analyses", async (req, res, next) => {
+  try {
+    const limit = Math.min(20, Math.max(1, parseInt(String(req.query.limit || "10"))));
+    const analyses = await ContentAnalysis.find()
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+    res.json({ analyses });
   } catch (e) {
     next(e);
   }
