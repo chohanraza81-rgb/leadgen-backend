@@ -4,6 +4,7 @@ import { validateBody } from "../middleware/validate";
 import {
   searchSaasCompetitors,
   searchSaasContentQueries,
+  getSaasHistory,
 } from "../services/saasCapture";
 import { analyzeCompetitors } from "../services/competitorAnalyzer";
 import { isSerpApiConfigured } from "../config/env";
@@ -72,5 +73,15 @@ router.post(
     }
   }
 );
+
+router.get("/history", async (req, res, next) => {
+  try {
+    const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "20"))));
+    const result = await getSaasHistory(limit);
+    res.json(result);
+  } catch (e) {
+    next(e);
+  }
+});
 
 export default router;
