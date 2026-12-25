@@ -17,12 +17,18 @@ export interface SaasContentQuery {
   peopleAlsoAsk: string[];
 }
 
+function buildQuery(category: string): string {
+  const c = category.trim().toLowerCase();
+  const hasTools = c.includes("tool") || c.includes("software");
+  return hasTools ? `best ${c} 2026` : `best ${c} tools 2026`;
+}
+
 export async function searchSaasCompetitors(
   category: string
 ): Promise<{ competitors: SaasCompetitor[]; relatedSearches: string[] }> {
   if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
 
-  const query = `best ${category} tools 2026`;
+  const query = buildQuery(category);
   const { data } = await axios.get(SERPAPI_BASE, {
     params: {
       engine: "google",
@@ -53,12 +59,22 @@ export async function searchSaasContentQueries(
 ): Promise<SaasContentQuery[]> {
   if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
 
-  const queries = [
-    `best ${toolName} alternatives`,
-    `${toolName} vs competitors`,
-    `${toolName} pricing`,
-    `${toolName} review`,
-  ];
+  const t = toolName.trim().toLowerCase();
+  const hasTools = t.includes("tool") || t.includes("software");
+
+  const queries = hasTools
+    ? [
+        `best ${t} alternatives`,
+        `${t} vs competitors`,
+        `${t} pricing`,
+        `${t} review`,
+      ]
+    : [
+        `best ${t} alternatives`,
+        `${t} vs competitors`,
+        `${t} pricing`,
+        `${t} review`,
+      ];
 
   const results: SaasContentQuery[] = [];
 
