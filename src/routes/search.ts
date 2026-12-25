@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { validateBody } from "../middleware/validate";
 import { Lead } from "../models/Lead";
+import { Search } from "../models/Search";
 import { searchGoogleMaps } from "../services/serpapi";
 import { computeLeadScore } from "../services/score";
 import { getCachedSearch, saveSearch, normalizeKey } from "../services/cache";
@@ -122,6 +123,18 @@ router.post(
     }
   }
 );
+
+router.get("/recent", async (_req, res, next) => {
+  try {
+    const searches = await Search.find({ type: "business" })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+    res.json({ searches });
+  } catch (e) {
+    next(e);
+  }
+});
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
