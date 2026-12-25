@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import { validateBody } from "../middleware/validate";
-import { searchSaasCompetitors, searchSaasContentQueries } from "../services/saasCapture";
+import {
+  searchSaasCompetitors,
+  searchSaasContentQueries,
+} from "../services/saasCapture";
+import { analyzeCompetitors } from "../services/competitorAnalyzer";
 import { isSerpApiConfigured } from "../config/env";
 
 const router = Router();
@@ -14,34 +18,59 @@ const contentSchema = z.object({
   toolName: z.string().min(1),
 });
 
-router.post("/competitors", validateBody(competitorSchema), async (req, res, next) => {
-  try {
-    if (!isSerpApiConfigured()) {
-      return res.status(400).json({ error: "SerpApi key missing" });
-    }
-    const result = await searchSaasCompetitors(req.body.category);
-    res.json(result);
-  } catch (e: any) {
-    if (e?.response?.status === 429) {
-      return res.status(429).json({ error: "SerpApi quota exceeded" });
-    }
-    next(e);
-  }
+const analyzeSchema = z.object({
+  urls: z.array(z.string().url()).min(1).max(10),
 });
 
-router.post("/content", validateBody(contentSchema), async (req, res, next) => {
-  try {
-    if (!isSerpApiConfigured()) {
-      return res.status(400).json({ error: "SerpApi key missing" });
+router.post(
+  "/competitors",
+  validateBody(competitorSchema),
+  async (req, res, next) => {
+    try {
+      if (!isSerpApiConfigured()) {
+        return res.status(400).json({ error: "SerpApi key missing" });
+      }
+      const result = await searchSaasCompetitors(req.body.category);
+      res.json(result);
+    } catch (e: any) {
+      if (e?.response?.status === 429) {
+        return res.status(429).json({ error: "SerpApi quota exceeded" });
+      }
+      next(e);
     }
-    const result = await searchSaasContentQueries(req.body.toolName);
-    res.json({ queries: result });
-  } catch (e: any) {
-    if (e?.response?.status === 429) {
-      return res.status(429).json({ error: "SerpApi quota exceeded" });
-    }
-    next(e);
   }
-});
+);
+
+router.post(
+  "/content",
+  validateBody(contentSchema),
+  async (req, res, next) => {
+    try {
+      if (!isSerpApiConfigured()) {
+        return res.status(400).json({ error: "SerpApi key missing" });
+      }
+      const result = await searchSaasContentQueries(req.body.toolName);
+      res.json({ queries: result });
+    } catch (e: any) {
+      if (e?.response?.status === 429) {
+        return res.status(429).json({ error: "SerpApi quota exceeded" });
+      }
+      next(e);
+    }
+  }
+);
+
+router.post(
+  "/analyze",
+  validateBody(analyzeSchema),
+  async (req, res, next) => {
+    try {
+      const result = await analyzeCompetitors(req.body.urls);
+      res.json(result);
+    } catch (e) {
+      next(e);
+    }
+  }
+);
 
 export default router;
