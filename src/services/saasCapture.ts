@@ -1,5 +1,7 @@
 import axios from "axios";
 import { env } from "../config/env";
+import { SaasSearch } from "../models/SaasSearch";
+import { SaasContentQuery } from "../models/SaasContentQuery";
 
 const SERPAPI_BASE = "https://serpapi.com/search.json";
 
@@ -10,7 +12,7 @@ export interface SaasCompetitor {
   rank: number;
 }
 
-export interface SaasContentQuery {
+export interface SaasContentQueryResult {
   query: string;
   results: SaasCompetitor[];
   relatedSearches: string[];
@@ -51,12 +53,22 @@ export async function searchSaasCompetitors(
     .map((r: any) => r.query)
     .filter(Boolean);
 
+  // Save to DB
+  await SaasSearch.create({
+    type: "competitors",
+    category,
+    toolName: null,
+    query,
+    competitors,
+    relatedSearches,
+  });
+
   return { competitors, relatedSearches };
 }
 
 export async function searchSaasContentQueries(
   toolName: string
-): Promise<SaasContentQuery[]> {
+): Promise<SaasContentQueryResult[]> {
   if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
 
   const t = toolName.trim().toLowerCase();
@@ -76,7 +88,7 @@ export async function searchSaasContentQueries(
         `${t} review`,
       ];
 
-  const results: SaasContentQuery[] = [];
+  const results: SaasContentQueryResult[] = [];
 
   for (const query of queries) {
     try {
@@ -114,10 +126,31 @@ export async function searchSaasContentQueries(
         relatedSearches,
         peopleAlsoAsk,
       });
+
+      // Save each query
+      await SaasContentQuery.create({
+        toolName,
+        query,
+        results: competitors,
+        relatedSearches,
+        peopleAlsoAsk,
+      });
     } catch {
       // skip failed query
     }
   }
 
   return results;
+}
+
+export async function getSaasHistory(limit = 20) {
+  const [competitorSearches, contentQueries] = await Promise.all([
+    SaasSearch.find({ type: "competitors" })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean(),
+    SaasContentQuery.find().sort({ createdAt: -1 }).limit(limit).lean(),
+  ]);
+
+  return { competitorSearches, contentQueries };
 }
