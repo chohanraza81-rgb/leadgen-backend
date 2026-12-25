@@ -39,6 +39,14 @@ export async function analyzePage(url: string): Promise<PageAnalysis | null> {
     const text = $("body").text().replace(/\s+/g, " ").trim();
     const wordCount = text.split(/\s+/).filter(Boolean).length;
 
+    // Skip JS-rendered sites (word count < 100)
+    if (wordCount < 100) {
+      console.log(
+        `[competitorAnalyzer] Skipping ${url} — only ${wordCount} words (likely JS-rendered)`
+      );
+      return null;
+    }
+
     const h1 = $("h1")
       .map((_, el) => $(el).text().trim())
       .get()
@@ -91,17 +99,11 @@ function findContentGaps(
 ): string[] {
   if (pages.length < 2) return [];
 
-  // Common topics covered by at least 2 competitors
   const commonTopics = new Set(commonH2s.map((h) => h.toLowerCase()));
-
-  // For each page, find common topics that this page is MISSING
-  const gaps: string[] = [];
   const missingCounts = new Map<string, number>();
 
   for (const page of pages) {
-    const pageTopics = new Set(
-      page.h2.map((h) => h.toLowerCase().trim())
-    );
+    const pageTopics = new Set(page.h2.map((h) => h.toLowerCase().trim()));
     for (const topic of commonTopics) {
       if (!pageTopics.has(topic)) {
         missingCounts.set(topic, (missingCounts.get(topic) || 0) + 1);
@@ -109,12 +111,10 @@ function findContentGaps(
     }
   }
 
-  // Topics missing in >= half the pages
   const threshold = Math.ceil(pages.length / 2);
+  const gaps: string[] = [];
   for (const [topic, count] of missingCounts.entries()) {
-    if (count >= threshold) {
-      gaps.push(topic);
-    }
+    if (count >= threshold) gaps.push(topic);
   }
 
   return gaps;
@@ -146,7 +146,6 @@ export async function analyzeCompetitors(
   const commonH3s = findCommon(allH3s, minCount).slice(0, 20);
   const contentGaps = findContentGaps(pages, commonH2s);
 
-  // Save to DB
   if (query && pages.length > 0) {
     await ContentAnalysis.create({
       query,
