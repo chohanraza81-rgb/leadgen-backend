@@ -19,10 +19,39 @@ export interface SaasContentQueryResult {
   peopleAlsoAsk: string[];
 }
 
-function buildQuery(category: string): string {
+function buildCategoryQuery(category: string): string {
   const c = category.trim().toLowerCase();
   const hasTools = c.includes("tool") || c.includes("software");
-  return hasTools ? `best ${c} 2026` : `best ${c} tools 2026`;
+  const hasBest = c.startsWith("best ") || c.includes(" best ");
+  const hasYear = /\b20\d{2}\b/.test(c);
+
+  let query = c;
+  if (!hasBest) query = `best ${query}`;
+  if (!hasTools) query = `${query} tools`;
+  if (!hasYear) query = `${query} 2026`;
+  return query;
+}
+
+function buildContentQueries(toolName: string): string[] {
+  const t = toolName.trim().toLowerCase();
+  const hasBest = t.startsWith("best ") || t.includes(" best ");
+  const hasTools = t.includes("tool") || t.includes("software");
+  const hasYear = /\b20\d{2}\b/.test(t);
+
+  // Base: tool name without "best" prefix, without year
+  let base = t;
+  if (hasBest) base = base.replace(/^best\s+/, "");
+  if (hasYear) base = base.replace(/\s*\b20\d{2}\b\s*/g, " ").trim();
+  if (!hasTools && !base.includes("tool") && !base.includes("software")) {
+    // don't force "tools" — keep as is
+  }
+
+  return [
+    `best ${base} alternatives`,
+    `${base} vs competitors`,
+    `${base} pricing`,
+    `${base} review`,
+  ];
 }
 
 export async function searchSaasCompetitors(
@@ -30,7 +59,7 @@ export async function searchSaasCompetitors(
 ): Promise<{ competitors: SaasCompetitor[]; relatedSearches: string[] }> {
   if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
 
-  const query = buildQuery(category);
+  const query = buildCategoryQuery(category);
   const { data } = await axios.get(SERPAPI_BASE, {
     params: {
       engine: "google",
@@ -53,7 +82,6 @@ export async function searchSaasCompetitors(
     .map((r: any) => r.query)
     .filter(Boolean);
 
-  // Save to DB
   await SaasSearch.create({
     type: "competitors",
     category,
@@ -71,23 +99,7 @@ export async function searchSaasContentQueries(
 ): Promise<SaasContentQueryResult[]> {
   if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
 
-  const t = toolName.trim().toLowerCase();
-  const hasTools = t.includes("tool") || t.includes("software");
-
-  const queries = hasTools
-    ? [
-        `best ${t} alternatives`,
-        `${t} vs competitors`,
-        `${t} pricing`,
-        `${t} review`,
-      ]
-    : [
-        `best ${t} alternatives`,
-        `${t} vs competitors`,
-        `${t} pricing`,
-        `${t} review`,
-      ];
-
+  const queries = buildContentQueries(toolName);
   const results: SaasContentQueryResult[] = [];
 
   for (const query of queries) {
@@ -127,7 +139,6 @@ export async function searchSaasContentQueries(
         peopleAlsoAsk,
       });
 
-      // Save each query
       await SaasContentQuery.create({
         toolName,
         query,
