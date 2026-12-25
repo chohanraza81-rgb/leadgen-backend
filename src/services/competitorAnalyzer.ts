@@ -1,5 +1,6 @@
 import axios from "axios";
 import * as cheerio from "cheerio";
+import { ContentAnalysis } from "../models/ContentAnalysis";
 
 export interface PageAnalysis {
   url: string;
@@ -16,6 +17,7 @@ export interface ContentAnalysisResult {
   averageWordCount: number;
   commonH2s: string[];
   commonH3s: string[];
+  contentGaps: string[];
   totalAnalyzed: number;
 }
 
@@ -32,8 +34,6 @@ export async function analyzePage(url: string): Promise<PageAnalysis | null> {
     });
 
     const $ = cheerio.load(html);
-
-    // Remove noise for cleaner word count
     $("script, style, nav, footer, header, aside, form").remove();
 
     const text = $("body").text().replace(/\s+/g, " ").trim();
@@ -85,8 +85,44 @@ function findCommon(items: string[], minCount: number): string[] {
     .map(([key]) => key);
 }
 
+function findContentGaps(
+  pages: PageAnalysis[],
+  commonH2s: string[]
+): string[] {
+  if (pages.length < 2) return [];
+
+  // Common topics covered by at least 2 competitors
+  const commonTopics = new Set(commonH2s.map((h) => h.toLowerCase()));
+
+  // For each page, find common topics that this page is MISSING
+  const gaps: string[] = [];
+  const missingCounts = new Map<string, number>();
+
+  for (const page of pages) {
+    const pageTopics = new Set(
+      page.h2.map((h) => h.toLowerCase().trim())
+    );
+    for (const topic of commonTopics) {
+      if (!pageTopics.has(topic)) {
+        missingCounts.set(topic, (missingCounts.get(topic) || 0) + 1);
+      }
+    }
+  }
+
+  // Topics missing in >= half the pages
+  const threshold = Math.ceil(pages.length / 2);
+  for (const [topic, count] of missingCounts.entries()) {
+    if (count >= threshold) {
+      gaps.push(topic);
+    }
+  }
+
+  return gaps;
+}
+
 export async function analyzeCompetitors(
-  urls: string[]
+  urls: string[],
+  query?: string
 ): Promise<ContentAnalysisResult> {
   const uniqueUrls = Array.from(new Set(urls)).slice(0, 5);
 
@@ -106,11 +142,30 @@ export async function analyzeCompetitors(
 
   const minCount = Math.max(2, Math.ceil(pages.length / 2));
 
+  const commonH2s = findCommon(allH2s, minCount).slice(0, 20);
+  const commonH3s = findCommon(allH3s, minCount).slice(0, 20);
+  const contentGaps = findContentGaps(pages, commonH2s);
+
+  // Save to DB
+  if (query && pages.length > 0) {
+    await ContentAnalysis.create({
+      query,
+      urls: uniqueUrls,
+      pages,
+      averageWordCount,
+      commonH2s,
+      commonH3s,
+      contentGaps,
+      totalAnalyzed: pages.length,
+    });
+  }
+
   return {
     pages,
     averageWordCount,
-    commonH2s: findCommon(allH2s, minCount).slice(0, 20),
-    commonH3s: findCommon(allH3s, minCount).slice(0, 20),
+    commonH2s,
+    commonH3s,
+    contentGaps,
     totalAnalyzed: pages.length,
   };
 }
