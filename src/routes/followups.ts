@@ -36,6 +36,25 @@ router.get("/today", async (_req, res, next) => {
   }
 });
 
+router.patch("/:id", async (req, res, next) => {
+  try {
+    const update: any = {};
+    if (req.body.followUpDate !== undefined) {
+      update.followUpDate = new Date(req.body.followUpDate);
+    }
+    if (req.body.note !== undefined) update.note = req.body.note;
+    if (req.body.done !== undefined) update.done = req.body.done;
+
+    const fu = await FollowUp.findByIdAndUpdate(req.params.id, update, {
+      new: true,
+    });
+    if (!fu) return res.status(404).json({ error: "FollowUp not found" });
+    res.json(fu);
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.patch("/:id/done", async (req, res, next) => {
   try {
     const fu = await FollowUp.findByIdAndUpdate(
