@@ -11,6 +11,7 @@ import exportRoutes from "./routes/export";
 import emailRoutes from "./routes/email";
 import uploadRoutes from "./routes/upload";
 import patientCaptureRoutes from "./routes/patientCapture";
+import saasCaptureRoutes from "./routes/saasCapture";
 import { errorHandler } from "./middleware/error";
 
 export function createApp() {
@@ -35,6 +36,7 @@ export function createApp() {
   app.use("/api/email", emailRoutes);
   app.use("/api/upload", uploadRoutes);
   app.use("/api/patient-capture", patientCaptureRoutes);
+  app.use("/api/saas-capture", saasCaptureRoutes);
 
   app.use(errorHandler);
   return app;
