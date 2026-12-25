@@ -32,19 +32,23 @@ function buildCategoryQuery(category: string): string {
   return query;
 }
 
+function isValidToolName(input: string): boolean {
+  const t = input.trim().toLowerCase();
+  if (t.length < 2) return false;
+  if (/^(how to|best|top|what|which|where|why|when)\b/.test(t)) return false;
+  if (t.includes("how to find")) return false;
+  if (t.includes(" vs ")) return false;
+  return true;
+}
+
 function buildContentQueries(toolName: string): string[] {
   const t = toolName.trim().toLowerCase();
   const hasBest = t.startsWith("best ") || t.includes(" best ");
-  const hasTools = t.includes("tool") || t.includes("software");
   const hasYear = /\b20\d{2}\b/.test(t);
 
-  // Base: tool name without "best" prefix, without year
   let base = t;
   if (hasBest) base = base.replace(/^best\s+/, "");
   if (hasYear) base = base.replace(/\s*\b20\d{2}\b\s*/g, " ").trim();
-  if (!hasTools && !base.includes("tool") && !base.includes("software")) {
-    // don't force "tools" — keep as is
-  }
 
   return [
     `best ${base} alternatives`,
@@ -98,6 +102,12 @@ export async function searchSaasContentQueries(
   toolName: string
 ): Promise<SaasContentQueryResult[]> {
   if (!env.SERPAPI_KEY) throw new Error("SERPAPI_KEY missing");
+
+  if (!isValidToolName(toolName)) {
+    throw new Error(
+      "Please enter a tool name (e.g. 'Notion', 'Ahrefs', 'Helium 10'), not a search query."
+    );
+  }
 
   const queries = buildContentQueries(toolName);
   const results: SaasContentQueryResult[] = [];
