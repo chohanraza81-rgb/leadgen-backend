@@ -12,12 +12,19 @@ export interface PageAnalysis {
   metaDescription: string;
 }
 
+export interface ContentGapAction {
+  topic: string;
+  suggestion: string;
+  priority: "high" | "medium" | "low";
+}
+
 export interface ContentAnalysisResult {
   pages: PageAnalysis[];
   averageWordCount: number;
   commonH2s: string[];
   commonH3s: string[];
   contentGaps: string[];
+  contentGapActions: ContentGapAction[];
   totalAnalyzed: number;
 }
 
@@ -39,7 +46,6 @@ export async function analyzePage(url: string): Promise<PageAnalysis | null> {
     const text = $("body").text().replace(/\s+/g, " ").trim();
     const wordCount = text.split(/\s+/).filter(Boolean).length;
 
-    // Skip JS-rendered sites (word count < 100)
     if (wordCount < 100) {
       console.log(
         `[competitorAnalyzer] Skipping ${url} — only ${wordCount} words (likely JS-rendered)`
@@ -120,6 +126,103 @@ function findContentGaps(
   return gaps;
 }
 
+function generateGapSuggestion(
+  topic: string,
+  toolName?: string
+): {
+  suggestion: string;
+  priority: "high" | "medium" | "low";
+} {
+  const t = topic.toLowerCase();
+  const tool = toolName || "this tool";
+
+  if (t.includes("pricing") || t.includes("price") || t.includes("cost")) {
+    return {
+      suggestion: `Add H2: "${tool} Pricing: How Much Does ${tool} Cost in 2026?" — include plans, free trial, and hidden costs.`,
+      priority: "high",
+    };
+  }
+
+  if (t.includes("alternative") || t.includes("competitor")) {
+    return {
+      suggestion: `Add H2: "Best ${tool} Alternatives in 2026" — list 5-10 alternatives with comparison table.`,
+      priority: "high",
+    };
+  }
+
+  if (t.includes("review") || t.includes("verdict")) {
+    return {
+      suggestion: `Add H2: "${tool} Review 2026: Pros, Cons, and Verdict" — include real user feedback and rating.`,
+      priority: "high",
+    };
+  }
+
+  if (t.includes(" vs ") || t.includes("compare")) {
+    return {
+      suggestion: `Add H2: "${tool} vs [Competitor]: Which Is Better in 2026?" — side-by-side comparison.`,
+      priority: "medium",
+    };
+  }
+
+  if (t.includes("feature") || t.includes("what it does")) {
+    return {
+      suggestion: `Add H2: "${tool} Features: What It Does and What It Misses" — feature breakdown with screenshots.`,
+      priority: "medium",
+    };
+  }
+
+  if (
+    t.includes("limitation") ||
+    t.includes("drawback") ||
+    t.includes("pros and cons")
+  ) {
+    return {
+      suggestion: `Add H2: "${tool} Limitations: What ${tool} Doesn't Do" — honest review of drawbacks.`,
+      priority: "medium",
+    };
+  }
+
+  if (
+    t.includes("use case") ||
+    t.includes("who should") ||
+    t.includes("best for")
+  ) {
+    return {
+      suggestion: `Add H2: "Who Should Use ${tool}? Best Use Cases in 2026" — target audience breakdown.`,
+      priority: "medium",
+    };
+  }
+
+  if (t.includes("faq") || t.includes("question")) {
+    return {
+      suggestion: `Add H2: "Frequently Asked Questions About ${tool}" — 5-8 questions from People Also Ask.`,
+      priority: "medium",
+    };
+  }
+
+  if (t.includes("integration")) {
+    return {
+      suggestion: `Add H2: "${tool} Integrations: What Works and What Doesn't" — list supported integrations.`,
+      priority: "low",
+    };
+  }
+
+  return {
+    suggestion: `Add H2: "${topic}" — cover this topic in 300-500 words with examples.`,
+    priority: "low",
+  };
+}
+
+function findContentGapActions(
+  gaps: string[],
+  toolName?: string
+): ContentGapAction[] {
+  return gaps.map((topic) => {
+    const { suggestion, priority } = generateGapSuggestion(topic, toolName);
+    return { topic, suggestion, priority };
+  });
+}
+
 export async function analyzeCompetitors(
   urls: string[],
   query?: string
@@ -146,6 +249,21 @@ export async function analyzeCompetitors(
   const commonH3s = findCommon(allH3s, minCount).slice(0, 20);
   const contentGaps = findContentGaps(pages, commonH2s);
 
+  let toolName: string | undefined;
+  if (query) {
+    const m = query.match(/best\s+(.+?)\s+alternatives/i);
+    if (m) toolName = m[1].trim();
+    else if (query.includes(" vs ")) {
+      toolName = query.split(" vs ")[0].trim();
+    } else if (query.includes(" pricing")) {
+      toolName = query.replace(" pricing", "").trim();
+    } else if (query.includes(" review")) {
+      toolName = query.replace(" review", "").trim();
+    }
+  }
+
+  const contentGapActions = findContentGapActions(contentGaps, toolName);
+
   if (query && pages.length > 0) {
     await ContentAnalysis.create({
       query,
@@ -165,6 +283,7 @@ export async function analyzeCompetitors(
     commonH2s,
     commonH3s,
     contentGaps,
+    contentGapActions,
     totalAnalyzed: pages.length,
   };
 }
