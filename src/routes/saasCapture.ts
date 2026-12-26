@@ -5,6 +5,8 @@ import {
   searchSaasCompetitors,
   searchSaasContentQueries,
   getSaasHistory,
+  deleteSaasHistoryItem,
+  clearSaasHistory,
 } from "../services/saasCapture";
 import { analyzeCompetitors } from "../services/competitorAnalyzer";
 import { ContentAnalysis } from "../models/ContentAnalysis";
@@ -58,6 +60,9 @@ router.post(
       if (e?.response?.status === 429) {
         return res.status(429).json({ error: "SerpApi quota exceeded" });
       }
+      if (e?.message) {
+        return res.status(400).json({ error: e.message });
+      }
       next(e);
     }
   }
@@ -81,8 +86,36 @@ router.post(
 
 router.get("/history", async (req, res, next) => {
   try {
-    const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || "20"))));
+    const limit = Math.min(
+      50,
+      Math.max(1, parseInt(String(req.query.limit || "20")))
+    );
     const result = await getSaasHistory(limit);
+    res.json(result);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.delete("/history/:type/:id", async (req, res, next) => {
+  try {
+    const { type, id } = req.params;
+    if (type !== "competitor" && type !== "content") {
+      return res.status(400).json({ error: "Invalid type" });
+    }
+    const result = await deleteSaasHistoryItem(
+      type as "competitor" | "content",
+      id
+    );
+    res.json(result);
+  } catch (e: any) {
+    next(e);
+  }
+});
+
+router.delete("/history", async (_req, res, next) => {
+  try {
+    const result = await clearSaasHistory();
     res.json(result);
   } catch (e) {
     next(e);
@@ -91,7 +124,10 @@ router.get("/history", async (req, res, next) => {
 
 router.get("/analyses", async (req, res, next) => {
   try {
-    const limit = Math.min(20, Math.max(1, parseInt(String(req.query.limit || "10"))));
+    const limit = Math.min(
+      20,
+      Math.max(1, parseInt(String(req.query.limit || "10")))
+    );
     const analyses = await ContentAnalysis.find()
       .sort({ createdAt: -1 })
       .limit(limit)
