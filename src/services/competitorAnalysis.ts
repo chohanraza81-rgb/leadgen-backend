@@ -126,14 +126,16 @@ function findContentGaps(
   return gaps;
 }
 
-function generateGapSuggestion(topic: string, toolName?: string): {
+function generateGapSuggestion(
+  topic: string,
+  toolName?: string
+): {
   suggestion: string;
   priority: "high" | "medium" | "low";
 } {
   const t = topic.toLowerCase();
   const tool = toolName || "this tool";
 
-  // Pricing
   if (t.includes("pricing") || t.includes("price") || t.includes("cost")) {
     return {
       suggestion: `Add H2: "${tool} Pricing: How Much Does ${tool} Cost in 2026?" — include plans, free trial, and hidden costs.`,
@@ -141,7 +143,6 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Alternatives
   if (t.includes("alternative") || t.includes("competitor")) {
     return {
       suggestion: `Add H2: "Best ${tool} Alternatives in 2026" — list 5-10 alternatives with comparison table.`,
@@ -149,7 +150,6 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Review
   if (t.includes("review") || t.includes("verdict")) {
     return {
       suggestion: `Add H2: "${tool} Review 2026: Pros, Cons, and Verdict" — include real user feedback and rating.`,
@@ -157,7 +157,6 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Comparison
   if (t.includes(" vs ") || t.includes("compare")) {
     return {
       suggestion: `Add H2: "${tool} vs [Competitor]: Which Is Better in 2026?" — side-by-side comparison.`,
@@ -165,7 +164,6 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Features
   if (t.includes("feature") || t.includes("what it does")) {
     return {
       suggestion: `Add H2: "${tool} Features: What It Does and What It Misses" — feature breakdown with screenshots.`,
@@ -173,23 +171,28 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Limitations
-  if (t.includes("limitation") || t.includes("drawback") || t.includes("pros and cons")) {
+  if (
+    t.includes("limitation") ||
+    t.includes("drawback") ||
+    t.includes("pros and cons")
+  ) {
     return {
       suggestion: `Add H2: "${tool} Limitations: What ${tool} Doesn't Do" — honest review of drawbacks.`,
       priority: "medium",
     };
   }
 
-  // Use case
-  if (t.includes("use case") || t.includes("who should") || t.includes("best for")) {
+  if (
+    t.includes("use case") ||
+    t.includes("who should") ||
+    t.includes("best for")
+  ) {
     return {
       suggestion: `Add H2: "Who Should Use ${tool}? Best Use Cases in 2026" — target audience breakdown.`,
       priority: "medium",
     };
   }
 
-  // FAQ
   if (t.includes("faq") || t.includes("question")) {
     return {
       suggestion: `Add H2: "Frequently Asked Questions About ${tool}" — 5-8 questions from People Also Ask.`,
@@ -197,7 +200,6 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Integration
   if (t.includes("integration")) {
     return {
       suggestion: `Add H2: "${tool} Integrations: What Works and What Doesn't" — list supported integrations.`,
@@ -205,7 +207,6 @@ function generateGapSuggestion(topic: string, toolName?: string): {
     };
   }
 
-  // Default
   return {
     suggestion: `Add H2: "${topic}" — cover this topic in 300-500 words with examples.`,
     priority: "low",
@@ -248,7 +249,6 @@ export async function analyzeCompetitors(
   const commonH3s = findCommon(allH3s, minCount).slice(0, 20);
   const contentGaps = findContentGaps(pages, commonH2s);
 
-  // Tool name from query (for suggestions)
   let toolName: string | undefined;
   if (query) {
     const m = query.match(/best\s+(.+?)\s+alternatives/i);
