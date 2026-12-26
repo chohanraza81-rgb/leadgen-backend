@@ -19,6 +19,32 @@ export interface SaasContentQueryResult {
   peopleAlsoAsk: string[];
 }
 
+const COMMON_TOOLS: Record<string, string> = {
+  helium: "Helium 10",
+  "helium 10": "Helium 10",
+  ahref: "Ahrefs",
+  ahrefs: "Ahrefs",
+  semruch: "Semrush",
+  semrush: "Semrush",
+  notion: "Notion",
+  zapier: "Zapier",
+  hubspot: "HubSpot",
+  mailchimp: "Mailchimp",
+  shopify: "Shopify",
+  canva: "Canva",
+  chatgpt: "ChatGPT",
+  claude: "Claude",
+  jasper: "Jasper",
+  surfer: "Surfer SEO",
+  moz: "Moz",
+  grammarly: "Grammarly",
+  trello: "Trello",
+  asana: "Asana",
+  slack: "Slack",
+  figma: "Figma",
+  "jungle scout": "Jungle Scout",
+};
+
 function buildCategoryQuery(category: string): string {
   const c = category.trim().toLowerCase();
   const hasTools = c.includes("tool") || c.includes("software");
@@ -39,6 +65,17 @@ function isValidToolName(input: string): boolean {
   if (t.includes("how to find")) return false;
   if (t.includes(" vs ")) return false;
   return true;
+}
+
+function suggestToolName(input: string): string | null {
+  const t = input.trim().toLowerCase();
+  if (COMMON_TOOLS[t]) return COMMON_TOOLS[t];
+  for (const [key, full] of Object.entries(COMMON_TOOLS)) {
+    if (t.startsWith(key) && t !== full.toLowerCase()) {
+      return full;
+    }
+  }
+  return null;
 }
 
 function buildContentQueries(toolName: string): string[] {
@@ -109,6 +146,16 @@ export async function searchSaasContentQueries(
     );
   }
 
+  const suggestion = suggestToolName(toolName);
+  if (
+    suggestion &&
+    suggestion.toLowerCase() !== toolName.trim().toLowerCase()
+  ) {
+    throw new Error(
+      `Did you mean "${suggestion}"? Please enter the exact tool name.`
+    );
+  }
+
   const queries = buildContentQueries(toolName);
   const results: SaasContentQueryResult[] = [];
 
@@ -174,4 +221,26 @@ export async function getSaasHistory(limit = 20) {
   ]);
 
   return { competitorSearches, contentQueries };
+}
+
+export async function deleteSaasHistoryItem(
+  type: "competitor" | "content",
+  id: string
+) {
+  if (type === "competitor") {
+    const res = await SaasSearch.findByIdAndDelete(id);
+    if (!res) throw new Error("History item not found");
+  } else {
+    const res = await SaasContentQuery.findByIdAndDelete(id);
+    if (!res) throw new Error("History item not found");
+  }
+  return { ok: true };
+}
+
+export async function clearSaasHistory() {
+  await Promise.all([
+    SaasSearch.deleteMany({ type: "competitors" }),
+    SaasContentQuery.deleteMany({}),
+  ]);
+  return { ok: true };
 }
