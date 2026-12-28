@@ -6,6 +6,41 @@ import { validateBody } from "../middleware/validate";
 
 const router = Router();
 
+// ===== GET /new =====
+router.get("/new", async (req, res, next) => {
+  try {
+    const { limit = "50" } = req.query as Record<string, string>;
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit)));
+
+    const items = await Lead.find({ status: "New" })
+      .sort({ createdAt: -1 })
+      .limit(limitNum)
+      .lean();
+
+    res.json({ items, total: items.length });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ===== GET /history =====
+router.get("/history", async (req, res, next) => {
+  try {
+    const { limit = "100" } = req.query as Record<string, string>;
+    const limitNum = Math.min(500, Math.max(1, parseInt(limit)));
+
+    const items = await Lead.find({ status: { $ne: "New" } })
+      .sort({ updatedAt: -1 })
+      .limit(limitNum)
+      .lean();
+
+    res.json({ items, total: items.length });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ===== GET / (filtered) =====
 router.get("/", async (req, res, next) => {
   try {
     const {
@@ -52,6 +87,7 @@ router.get("/", async (req, res, next) => {
       "reviews",
       "name",
       "createdAt",
+      "updatedAt",
     ];
     const sortField = allowedSort.includes(sort) ? sort : "leadScore";
     const sortOrder = order === "asc" ? 1 : -1;
@@ -71,7 +107,7 @@ router.get("/", async (req, res, next) => {
   }
 });
 
-// ----- BULK ROUTES (must be before /:id) -----
+// ===== BULK ROUTES =====
 
 router.post("/bulk-delete", async (req, res, next) => {
   try {
@@ -116,7 +152,7 @@ router.post("/bulk-status", async (req, res, next) => {
   }
 });
 
-// ----- SINGLE LEAD ROUTES -----
+// ===== SINGLE LEAD ROUTES =====
 
 const patchSchema = z.object({
   status: z
